@@ -640,34 +640,29 @@ function loadWork(){
 loadWork();
 
 /* ---------- admin: password-locked manage panel that saves to GitHub ---------- */
+/* The GitHub key is stored in work.json locked (AES-GCM) with a key made from your password (PBKDF2, 600k rounds).
+   Typing the right password unlocks it for this browser tab only. */
 var GH = {owner:"abdu1zz", repo:"abdu1zz-portfolio", branch:"main"};
-var LS = {get:function(k){ try { return localStorage.getItem(k); } catch(e){ return null; } }, set:function(k, v){ try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch(e){} }};
-var SS = {get:function(k){ try { return sessionStorage.getItem(k); } catch(e){ return null; } }, set:function(k, v){ try { sessionStorage.setItem(k, v); } catch(e){} }};
-function sha256(msg){
-  msg = unescape(encodeURIComponent(msg));
-  var K = [], H = [], p = 2, n = 0, i, j;
-  function frac(x){ return (x - Math.floor(x)) * 4294967296 | 0; }
-  function ror(v, s){ return (v >>> s) | (v << (32 - s)); }
-  while (n < 64){ var pr = true; for (var f = 2; f * f <= p; f++) if (p % f === 0){ pr = false; break; } if (pr){ if (n < 8) H[n] = frac(Math.pow(p, 1/2)); K[n] = frac(Math.pow(p, 1/3)); n++; } p++; }
-  var bits = msg.length * 8; msg += "\x80"; while (msg.length % 64 !== 56) msg += "\x00";
-  var w0 = []; for (i = 0; i < msg.length; i++) w0[i >> 2] |= msg.charCodeAt(i) << ((3 - i % 4) * 8);
-  w0.push(Math.floor(bits / 4294967296) | 0); w0.push(bits | 0);
-  for (j = 0; j < w0.length; j += 16){
-    var w = w0.slice(j, j + 16), a = H.slice(0);
-    for (i = 0; i < 64; i++){
-      if (i >= 16){ var x15 = w[i - 15], x2 = w[i - 2]; w[i] = (w[i - 16] + (ror(x15, 7) ^ ror(x15, 18) ^ (x15 >>> 3)) + w[i - 7] + (ror(x2, 17) ^ ror(x2, 19) ^ (x2 >>> 10))) | 0; }
-      var e = a[4], t1 = a[7] + (ror(e, 6) ^ ror(e, 11) ^ ror(e, 25)) + ((e & a[5]) ^ (~e & a[6])) + K[i] + w[i];
-      var x = a[0], t2 = (ror(x, 2) ^ ror(x, 13) ^ ror(x, 22)) + ((x & a[1]) ^ (x & a[2]) ^ (a[1] & a[2]));
-      a = [(t1 + t2) | 0].concat(a); a[4] = (a[4] + t1) | 0; a.pop();
-    }
-    for (i = 0; i < 8; i++) H[i] = (H[i] + a[i]) | 0;
-  }
-  return H.map(function(h){ return ("00000000" + (h >>> 0).toString(16)).slice(-8); }).join("");
+var SS = {get:function(k){ try { return sessionStorage.getItem(k); } catch(e){ return null; } }, set:function(k, v){ try { if (v == null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, v); } catch(e){} }};
+var ITER = 600000;
+function u8b64(u8){ var s = ""; for (var i = 0; i < u8.length; i++) s += String.fromCharCode(u8[i]); return btoa(s); }
+function b64u8(b){ var s = atob(b), u = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; }
+function deriveKey(pw, salt, iter){
+  return crypto.subtle.importKey("raw", new TextEncoder().encode(pw), "PBKDF2", false, ["deriveKey"]).then(function(base){
+    return crypto.subtle.deriveKey({name:"PBKDF2", salt:salt, iterations:iter, hash:"SHA-256"}, base, {name:"AES-GCM", length:256}, false, ["encrypt", "decrypt"]);
+  });
 }
-function hashPw(pw, salt){ var h = sha256(salt + ":" + pw); for (var i = 0; i < 4000; i++) h = sha256(h + salt); return h; }
-function newSalt(){ var a = new Uint8Array(16); crypto.getRandomValues(a); return Array.prototype.map.call(a, function(b){ return ("0" + b.toString(16)).slice(-2); }).join(""); }
+function lockKey(pw, ghKey){
+  var salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+  return deriveKey(pw, salt, ITER).then(function(k){ return crypto.subtle.encrypt({name:"AES-GCM", iv:iv}, k, new TextEncoder().encode(ghKey)); })
+    .then(function(ct){ return {v:2, iter:ITER, salt:u8b64(salt), iv:u8b64(iv), data:u8b64(new Uint8Array(ct))}; });
+}
+function unlockKey(pw, vault){
+  return deriveKey(pw, b64u8(vault.salt), vault.iter).then(function(k){ return crypto.subtle.decrypt({name:"AES-GCM", iv:b64u8(vault.iv)}, k, b64u8(vault.data)); })
+    .then(function(pt){ return new TextDecoder().decode(pt); });
+}
 
-function token(){ return LS.get("adm-gh-key"); }
+function token(){ return SS.get("adm-gh-key"); }
 function gh(path, opts){
   opts = opts || {};
   return fetch("https://api.github.com/repos/" + GH.owner + "/" + GH.repo + path, {
@@ -701,60 +696,53 @@ function deleteFile(path, msg){
   return gh("/contents/" + path + "?ref=" + GH.branch).then(function(f){ return gh("/contents/" + path, {method: "DELETE", body: {message: msg, sha: f.sha, branch: GH.branch}}); }).catch(function(){});
 }
 
-var pw = document.getElementById("pw"), unlocked = SS.get("adm-ok") === "1", fails = 0;
+var pw = document.getElementById("pw"), fails = 0;
 function setStatus(id, msg, kind){ var el = document.getElementById(id); if (el){ el.textContent = msg; el.className = "status" + (kind ? " " + kind : ""); } }
 var KEY_HELP = '<ol><li>Open <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">GitHub: new access key</a></li><li>Name it "portfolio" and set Expiration to 1 year</li><li>Repository access: <b>Only select repositories</b>, then abdu1zz-portfolio</li><li>Permissions, Contents: <b>Read and write</b>. Generate and copy it</li></ol>';
 function showPw(html){ pw.innerHTML = html; if (!pw.open){ if (pw.showModal) pw.showModal(); else pw.setAttribute("open", ""); } var f = pw.querySelector("input"); if (f) f.focus(); }
 function closePw(){ if (pw.open){ if (pw.close) pw.close(); else pw.removeAttribute("open"); } pw.innerHTML = ""; }
+function hasVault(){ return DATA.admin && DATA.admin.v === 2 && DATA.admin.data; }
 function openAdmin(){
-  if (unlocked && token()){ openManage(); return; }
-  if (!DATA.admin){
-    showPw('<form id="fSetup"><h3>Set up admin</h3><p>Create your admin password and connect your GitHub so uploads go live.</p>' +
-      '<div class="fld"><label for="sPw">New password</label><input id="sPw" name="sPw" type="password" minlength="6" autocomplete="new-password" required></div>' +
+  if (token()){ openManage(); return; }
+  if (!hasVault()){
+    showPw('<form id="fSetup"><h3>Set up admin (one time)</h3><p>Pick your admin password and paste a GitHub key once. The key gets locked inside your password, so after this you only ever type the password.</p>' +
+      '<div class="fld"><label for="sPw">Admin password (10+ characters)</label><input id="sPw" name="sPw" type="password" minlength="10" autocomplete="new-password" required></div>' +
       '<div class="fld"><label for="sPw2">Repeat password</label><input id="sPw2" name="sPw2" type="password" autocomplete="new-password" required></div>' + KEY_HELP +
-      '<div class="fld"><label for="sKey">GitHub access key</label><input id="sKey" name="sKey" type="password" autocomplete="off" required></div>' +
+      '<div class="fld"><label for="sKey">GitHub key (only needed this once)</label><input id="sKey" name="sKey" type="password" autocomplete="off" required></div>' +
       '<div class="status" id="pwStatus"></div><div class="actions"><button type="button" class="btn small ghost" data-x="pw">Cancel</button><button class="btn small accent">Save</button></div></form>');
-  } else if (!unlocked){
-    showPw('<form id="fEnter"><h3>Admin</h3><p>Enter your admin password.</p><div class="fld"><label for="ePw">Password</label><input id="ePw" name="ePw" type="password" autocomplete="current-password" required></div><div class="status" id="pwStatus"></div><div class="actions"><button type="button" class="btn small ghost" data-x="pw">Cancel</button><button class="btn small accent">Enter</button></div></form>');
   } else {
-    showKeyForm();
+    showPw('<form id="fEnter"><h3>Admin</h3><p>Enter your admin password.</p><div class="fld"><label for="ePw">Password</label><input id="ePw" name="ePw" type="password" autocomplete="current-password" required></div><div class="status" id="pwStatus"></div><div class="actions"><button type="button" class="btn small ghost" data-x="pw">Cancel</button><button class="btn small accent">Enter</button></div></form>');
   }
 }
-function showKeyForm(){
-  showPw('<form id="fKey"><h3>Connect this device</h3><p>Paste your GitHub access key once on this device so uploads go live.</p>' + KEY_HELP +
-    '<div class="fld"><label for="kKey">GitHub access key</label><input id="kKey" name="kKey" type="password" autocomplete="off" required></div><div class="status" id="pwStatus"></div><div class="actions"><button type="button" class="btn small ghost" data-x="pw">Cancel</button><button class="btn small accent">Connect</button></div></form>');
-}
 document.addEventListener("submit", function(e){
-  var f = e.target; if (!/^f(Setup|Enter|Key|Up|Pw)$/.test(f.id)) return;
+  var f = e.target; if (!/^f(Setup|Enter|Up|Pw)$/.test(f.id)) return;
   e.preventDefault();
   if (f.id === "fSetup"){
     var a = f.sPw.value, b = f.sPw2.value, key = f.sKey.value.trim();
-    if (a.length < 6) return setStatus("pwStatus", "Use at least 6 characters.", "err");
+    if (a.length < 10) return setStatus("pwStatus", "Use at least 10 characters.", "err");
     if (a !== b) return setStatus("pwStatus", "The passwords don't match.", "err");
     setStatus("pwStatus", "Checking your key...");
     checkKey(key).then(function(){
-      LS.set("adm-gh-key", key);
-      var salt = newSalt(), admin = {salt: salt, hash: hashPw(a, salt)};
+      setStatus("pwStatus", "Locking the key with your password...");
+      return lockKey(a, key);
+    }).then(function(vault){
+      SS.set("adm-gh-key", key);
       setStatus("pwStatus", "Saving...");
-      return saveWork(function(d){ d.admin = admin; }, "Set admin password").then(function(d){ DATA.admin = d.admin; unlocked = true; SS.set("adm-ok", "1"); closePw(); openManage(); });
-    }).catch(function(err){ setStatus("pwStatus", err.message || "That key didn't work.", "err"); });
+      return saveWork(function(d){ d.admin = vault; }, "Set admin password").then(function(d){ DATA.admin = d.admin; closePw(); openManage(); });
+    }).catch(function(err){ SS.set("adm-gh-key", null); setStatus("pwStatus", (err && err.message) || "That didn't work. Try again.", "err"); });
   }
   if (f.id === "fEnter"){
     if (fails >= 5) return setStatus("pwStatus", "Too many wrong tries. Reload the page to try again.", "err");
-    if (hashPw(f.ePw.value, DATA.admin.salt) !== DATA.admin.hash){ fails++; f.ePw.select(); return setStatus("pwStatus", "Wrong password.", "err"); }
-    unlocked = true; SS.set("adm-ok", "1");
-    if (token()){ closePw(); openManage(); } else showKeyForm();
-  }
-  if (f.id === "fKey"){
-    var k = f.kKey.value.trim(); setStatus("pwStatus", "Checking your key...");
-    checkKey(k).then(function(){ LS.set("adm-gh-key", k); closePw(); openManage(); }).catch(function(err){ setStatus("pwStatus", err.message || "That key didn't work.", "err"); });
+    setStatus("pwStatus", "Unlocking...");
+    unlockKey(f.ePw.value, DATA.admin).then(function(key){ SS.set("adm-gh-key", key); closePw(); openManage(); })
+      .catch(function(){ fails++; f.ePw.select(); setStatus("pwStatus", "Wrong password.", "err"); });
   }
   if (f.id === "fUp") doUpload(f);
   if (f.id === "fPw"){
-    var np = f.nPw.value; if (np.length < 6) return setStatus("cpStatus", "Use at least 6 characters.", "err");
-    var salt2 = newSalt(), admin2 = {salt: salt2, hash: hashPw(np, salt2)};
+    var np = f.nPw.value; if (np.length < 10) return setStatus("cpStatus", "Use at least 10 characters.", "err");
     setStatus("cpStatus", "Saving...");
-    saveWork(function(d){ d.admin = admin2; }, "Change admin password").then(function(){ DATA.admin = admin2; f.reset(); setStatus("cpStatus", "Password changed.", "ok"); }).catch(function(err){ setStatus("cpStatus", err.message, "err"); });
+    lockKey(np, token()).then(function(vault){ return saveWork(function(d){ d.admin = vault; }, "Change admin password").then(function(){ DATA.admin = vault; }); })
+      .then(function(){ f.reset(); setStatus("cpStatus", "Password changed.", "ok"); }).catch(function(err){ setStatus("cpStatus", err.message, "err"); });
   }
 });
 
@@ -777,7 +765,7 @@ function drawerHtml(){
   });
   h += '</div><div class="actions" style="justify-content:flex-start;margin-top:12px"><button class="btn small" id="saveOrder"' + (dirty ? "" : " disabled") + '>Save order and sizes</button></div><div class="status" id="ordStatus"></div></div>';
   h += '<form class="panel" id="fPw"><h3>Change password</h3><div class="fld"><label for="nPw">New password</label><input id="nPw" name="nPw" type="password" autocomplete="new-password"></div><button class="btn small">Change password</button><div class="status" id="cpStatus"></div></form>';
-  h += '<div class="panel"><h3>This device</h3><p style="color:var(--fg-2);font-size:14px;margin-bottom:12px">Your GitHub key is saved in this browser only.</p><button class="btn small ghost" id="forgetKey">Remove key and lock</button></div></div>';
+  h += '<div class="panel"><h3>Lock</h3><p style="color:var(--fg-2);font-size:14px;margin-bottom:12px">Admin stays unlocked until you close this tab.</p><button class="btn small ghost" id="forgetKey">Lock now</button></div></div>';
   return h;
 }
 function openManage(){
@@ -876,7 +864,7 @@ document.addEventListener("click", function(e){
   if (t.dataset.mv){ var a = t.dataset.mv.split(","), i = +a[0], j = i + +a[1]; var tmp = WORK[i]; WORK[i] = WORK[j]; WORK[j] = tmp; dirty = true; openManage(); return; }
   if (t.dataset.del !== undefined){ delItem(+t.dataset.del); return; }
   if (t.id === "saveOrder"){ saveOrder(); return; }
-  if (t.id === "forgetKey"){ LS.set("adm-gh-key", null); unlocked = false; SS.set("adm-ok", "0"); closeManage(); return; }
+  if (t.id === "forgetKey"){ SS.set("adm-gh-key", null); closeManage(); return; }
 });
 document.addEventListener("change", function(e){
   if (e.target.id === "fileIn") pick(e.target.files[0]);
