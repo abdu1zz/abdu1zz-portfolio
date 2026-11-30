@@ -671,7 +671,14 @@ function gh(path, opts){
     body: opts.body ? JSON.stringify(opts.body) : undefined
   }).then(function(r){
     if (r.status === 204) return {};
-    return r.json().then(function(j){ if (!r.ok){ var e = new Error(j.message || ("GitHub error " + r.status)); e.status = r.status; throw e; } return j; });
+    return r.json().then(function(j){
+      if (!r.ok){
+        var m = j.message || ("GitHub error " + r.status);
+        if (/not accessible by personal access token/i.test(m)) m = "Your GitHub key can't save files yet. On GitHub, edit the key and set Contents to Read and write, then try again.";
+        var e = new Error(m); e.status = r.status; throw e;
+      }
+      return j;
+    });
   });
 }
 function b64utf8(str){ return btoa(unescape(encodeURIComponent(str))); }
