@@ -1,0 +1,104 @@
+{
+ "items": [
+  {
+   "type": "video",
+   "src": "media/chopping-system.mp4",
+   "poster": "media/chopping-system-poster.jpg",
+   "title": "Tree chopping system",
+   "tools": [
+    "Luau",
+    "Physics",
+    "Animation",
+    "UI"
+   ],
+   "category": "Systems",
+   "size": "big",
+   "desc": "A fully built tree chopping system with realistic physics and animations."
+  },
+  {
+   "type": "image",
+   "src": "media/plot-map.jpg",
+   "title": "Stud-styled plot map",
+   "tools": [
+    "Roblox Studio",
+    "Map building"
+   ],
+   "category": "Maps",
+   "size": "wide",
+   "desc": "Player plots, paths and hand-built props in the stud style."
+  },
+  {
+   "type": "image",
+   "src": "media/portal-model.jpg",
+   "title": "Portal 3D model",
+   "tools": [
+    "Roblox Studio",
+    "3D modeling"
+   ],
+   "category": "3D Models",
+   "size": "",
+   "desc": "3D portal model made in Roblox Studio."
+  },
+  {
+   "type": "image",
+   "src": "media/car-model.jpg",
+   "title": "Stud-styled car model",
+   "tools": [
+    "Blender",
+    "3D modeling"
+   ],
+   "category": "3D Models",
+   "size": "",
+   "desc": "3D stud-styled car model made in Blender."
+  },
+  {
+   "type": "image",
+   "src": "media/city-map.jpg",
+   "title": "Stud-styled city map",
+   "tools": [
+    "Roblox Studio",
+    "Map building"
+   ],
+   "category": "Maps",
+   "size": "big",
+   "desc": "City streets, buildings and traffic details."
+  },
+  {
+   "type": "image",
+   "src": "media/island-map.jpg",
+   "title": "Stud-styled island map",
+   "tools": [
+    "Roblox Studio",
+    "Map building"
+   ],
+   "category": "Maps",
+   "size": "",
+   "desc": "Tropical island bases surrounded by water."
+  },
+  {
+   "type": "image",
+   "src": "media/stud-map.jpg",
+   "title": "Stud-styled map",
+   "tools": [
+    "Roblox Studio",
+    "Map building"
+   ],
+   "category": "Maps",
+   "size": "",
+   "desc": "Stud-styled map made in Roblox Studio."
+  },
+  {
+   "type": "image",
+   "src": "media/stud-models.jpg",
+   "title": "Stud-styled models",
+   "tools": [
+    "Roblox Studio",
+    "3D modeling"
+   ],
+   "category": "3D Models",
+   "size": "wide",
+   "desc": "Trees, foliage and props in the stud style."
+  }
+ ],
+ "admin": null
+}
